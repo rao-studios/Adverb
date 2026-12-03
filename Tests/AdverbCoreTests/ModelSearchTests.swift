@@ -94,6 +94,6 @@ import Testing
             guard let source = spec.sameWeights else { continue }
             #expect(source.repo.contains("/") && source.commit.count == 40 && source.commit.allSatisfy(\.isHexDigit), "\(spec.id)")
         }
-        #expect(ModelCatalog.gemma4.sameWeights?.repo == "mlx-community/gemma-4-31b-it-4bit")
+        #expect(ModelCatalog.inkling2Mini.sameWeights == nil, "the mirror drops files its upstream has: only its own commit is it")
     }
 }

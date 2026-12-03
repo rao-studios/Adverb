@@ -16,7 +16,7 @@ import Foundation
 
 /// What a model is, as the app and the logs name it.
 public struct ModelInfo: Sendable, Equatable, Hashable {
-    /// The repo id it was loaded as ("rao-studios/gemma-4-31b-it-mlx-4bit"), or a folder's name.
+    /// The repo id it was loaded as ("rao-studios/Inkling-2-Mini"), or a folder's name.
     public var id: String
     /// The commit its files were fetched at, when known.
     public var revision: String?
@@ -25,7 +25,7 @@ public struct ModelInfo: Sendable, Equatable, Hashable {
     public var contextTokens: Int
     /// It reads images (a vision model): the stills review can run on it.
     public var acceptsImages: Bool
-    /// Its template can think before it answers (`enable_thinking`, `<think>`).
+    /// Its template can think before it answers (`enable_thinking`, `<think>`, Inkling-2's `reasoning_effort`).
     public var thinks: Bool
 
     public init(id: String, revision: String? = nil, title: String? = nil, contextTokens: Int = 32_768,
@@ -34,7 +34,7 @@ public struct ModelInfo: Sendable, Equatable, Hashable {
         self.contextTokens = contextTokens; self.acceptsImages = acceptsImages; self.thinks = thinks
     }
 
-    /// "gemma-4-31b-it-mlx-4bit" from "rao-studios/gemma-4-31b-it-mlx-4bit".
+    /// "Inkling-2-Mini" from "rao-studios/Inkling-2-Mini".
     public static func shortName(_ id: String) -> String { id.split(separator: "/").last.map(String.init) ?? id }
 }
 

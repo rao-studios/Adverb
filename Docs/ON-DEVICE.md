@@ -11,7 +11,7 @@ models are compared against the reference sheets.
 | Target | Names | Holds |
 | --- | --- | --- |
 | `AdverbCore` | Foundation | The seams: `LanguageModel` (a request of turns, text and images, in a named `AnswerFormat`, to an answer) and `SpeechProvider` / `SpeechSynthesizer` (a line to samples and word times). `ModelCatalog` (every model, pinned), `ModelHome`, `AnswerParser`, the prompts and schemas. |
-| `AdverbModels` | Frigate (MLX, mlx-swift-lm) | `MLXLanguageModel` (chat template, prefix-reusing cache, thinking with a budget, images for vision models), `ModelPool` (one loaded model each, loaded on first write), `ModelInstaller` (pinned downloads into the shared home), `MLXStack`, `GPULane`. |
+| `AdverbModels` | Frigate (MLX, mlx-swift-lm) | `MLXLanguageModel` (chat template, prefix-reusing cache, thinking with a budget, images for vision models and through Inkling's own tower), `InklingFrames` (Inkling-2's reply frames, by token id), `ModelPool` (one loaded model each, loaded on first write), `ModelInstaller` (pinned downloads into the shared home), `MLXStack`, `GPULane`. |
 | `AdverbVoice` | Core ML | Ambient's Kokoro engine, lifted (front end, Kokoro-82M windows, the Paradee student), `KokoroSynthesizer`, `VoiceLibrary`, `VoicePackInstaller`. |
 | `AdverbAgents` | Granite | The jobs: `PlanJob`, `DraftJob` (a day to its sheet), `RenderJob` (an approved sheet to video), `VoiceJob`, `RetimeJob`; `ModelCall`, the one funnel every model call goes through. |
 | `AdverbRuntime` | all of the above | `ModelService` (installed, downloading, loaded), the root's model actions, the compute each run gets. |
@@ -39,6 +39,10 @@ its last prompt in a `CheckpointedCache` and pins a snapshot where the stable pa
 call after the first rewinds there and reads only its own request: about 30,000 tokens read once,
 then a thousand or so per call. A request with images (the sheet's review) is read whole in a cache
 of its own and leaves the text cache as it was.
+
+Inkling 2 Mini keeps no rotating cache: its sliding visits and its short convolutions keep arrays
+that cannot be trimmed at all, so a later call rewinds to the snapshot pinned where the stable parts
+end (`CheckpointedCache`'s path for hybrid models) and reads its own request from there.
 
 A model with sliding-window layers (Gemma 4: 50 of its 60 layers see the last 1,024 tokens) keeps
 those layers in a rotating cache, which cannot be trimmed once it has wrapped, and every prompt here
@@ -75,27 +79,45 @@ show it and cannot be chosen.
 ## The models
 
 Pinned in `Sources/AdverbCore/Models/ModelCatalog.swift`; a `nil` revision is a mirror not published
-yet, which the app shows and cannot download. The app offers three writers for now: Gemma 4 31B
-(the default from 32 GB), Ministral 3 8B (the default below), and Nemotron 3 Super (96 GB and up).
-Gemma and Ministral read images, so neither loads a second model; Nemotron's eyes are Ministral.
+yet, which the app shows and cannot download. Since 2026-12-03 the app offers one model for
+everything: Inkling 2 Mini plans, writes every page, voice-over and translation, and reads each
+contact sheet with the vision tower its own checkpoint carries, so no eyes are offered and no second
+model is loaded. Every Mac is offered it; one under 32 GB is told it is below what the model is rated
+for. A settings file that names a writer the app no longer offers gives way to Inkling.
 
 | Repository | Commit | What it is | Mirror of |
 | --- | --- | --- | --- |
-| `rao-studios/gemma-4-31b-it-mlx-4bit` | `f8655066` | The default writer from 32 GB (and its own eyes), 18.4 GB, `gemma4` | `mlx-community/gemma-4-31b-it-4bit@696d436c` |
+| `rao-studios/Inkling-2-Mini` | `82141c18` | The writer and its own eyes, 19.6 GB, `inkling2_loop` (26.4B parameters, 3.4B active; NVFP4 and MXFP8 experts as published) | `thinkingmachines/Inkling-2-Mini@ed40e7da`, Craft's mirror |
 | `rao-studios/kokoro-paradee-8m-coreml` | `0b1168b9` | Heart, Kokoro distilled to 8M, 56 MB | MithrilMan/teacher-in-the-loop, converted by Ambient |
 | `rao-studios/kokoro-82m-coreml-en` | `2d5d158f` | Kokoro-82M, eight English voices, 0.7 GB | hexgrad/Kokoro-82M v1.0, FluidInference's Core ML windows |
-| `rao-studios/NVIDIA-Nemotron-3-Super-120B-A12B-mlx-4bit` | `e3a66d8c` | The largest writer (96 GB Macs), text only | Craft's mirror |
-| `rao-studios/Ministral-3-8B-Instruct-2512-mlx-8bit` | `3d71052d` | The default writer for 24–31 GB (reads images), and the eyes for a writer that cannot see | AII's mirror |
 
-Published to rao-studios and not offered in the app for now: `Qwen3.8-27B-mlx-4bit` (`69b8430d`),
-`Qwen3.6-35B-A3B-mlx-4bit` (`eabee79d`), and Craft's `Qwen3-Coder-30B-A3B-Instruct-mlx-4bit` and
-`Qwen2.5-Coder-7B-Instruct-mlx-4bit`. The probe still runs any of them by name. Qwen3-VL 8B was not
-published: mlx-community's conversion (`defcdea7`) ships an index naming the original checkpoint's
-750 tensors, not its shards' 1,258, and the safety pass refused it.
+Published to rao-studios and not offered in the app: `gemma-4-31b-it-mlx-4bit` (`f8655066`),
+`NVIDIA-Nemotron-3-Super-120B-A12B-mlx-4bit` (`e3a66d8c`), `Ministral-3-8B-Instruct-2512-mlx-8bit`
+(`3d71052d`), `Qwen3.8-27B-mlx-4bit` (`69b8430d`), `Qwen3.6-35B-A3B-mlx-4bit` (`eabee79d`), and
+Craft's coder mirrors. The probe still runs any of them by name. Qwen3-VL 8B was not published:
+mlx-community's conversion (`defcdea7`) ships an index naming the original checkpoint's 750
+tensors, not its shards' 1,258, and the safety pass refused it.
 
-Every architecture offered is in Frigate's vendored registries (mlx-swift-lm 3.31.4): `gemma4`,
-`nemotron_h`, `mistral3`. A model whose type is not (Mistral Small 4's `mistral4`, for one) does not
-load, whatever its scores.
+`inkling2_loop` is Frigate's own port (`MLXLLM/Models/Inkling2*.swift`), and its vision tower is
+`Inkling2OwnVision` (Frigate `e3077cf` on; Adverb pins `c09e1b3`). A model whose type Frigate does
+not register (Mistral Small 4's `mistral4`, for one) does not load, whatever its scores.
+
+### Inkling 2 Mini
+
+- **Frames, not tags.** Inkling writes its reply as frames it opens itself: a
+  `<|content_thinking|>` frame, then a `<|content_text|>` frame, each closed by `<|end_message|>`,
+  then `<|content_model_end_sampling|>`. Every marker is one special token, so `InklingFrames`
+  routes each token to the thinking, the answer, nowhere, or the end of the reply by its id.
+- **An effort, not a switch.** Its template takes `reasoning_effort` in the words of its
+  `effort_map`. Thinking off is `"none"` and the answer's frame is opened in the prompt, because told
+  "none" alone it thinks anyway (Craft, 2026-11-23). Thinking on is `"low"` for a budget of 1,024
+  tokens or fewer, else `"medium"`, never `"high"`, at which Craft saw it think without end. A
+  thought the budget closes is ended with `<|end_message|>` and the answer's frame opened.
+- **Its own eyes.** The review's request goes to `Inkling2OwnVision`, built on the first picture
+  over the weights already loaded (the tower's 0.64 GB of `model.visual` tensors are read from the
+  shard then). It reads one picture in 40-pixel tiles with no resize (the review's 2152×638 sheet is
+  864 image tokens); its question is the system prompt and every turn's words; it answers greedily
+  with thinking off. It runs inside the GPU lane like any other call.
 
 ### Where they are kept, and found
 
@@ -104,8 +126,10 @@ into it (`huggingface/snapshots/models/<org>/<name>`), and `ModelSearch` looks t
 plus `~/.rao/models` when another folder is chosen, before anything downloads. A folder is a model
 when it holds `config.json` (or a voice pack's `vocab_index.json`), and it is a catalog model when
 the Hub client's metadata beside those files names the model's pinned commit, wherever the folder
-sits. A mirror that copies its upstream byte for byte names that upstream in `sameWeightsAs`, so
-mlx-community's Gemma 4 at the mirrored commit is Adverb's Gemma 4 with no second download.
+sits. A mirror that copies its upstream byte for byte names that upstream in `sameWeightsAs`, so a
+copy of that upstream at the mirrored commit is the mirror with no second download. Inkling's mirror
+names none: it drops files its upstream has (the multi-token-prediction head among them), so only its
+own commit counts.
 Removing a model removes every copy the search found; the confirmation lists them.
 
 ```sh
@@ -138,6 +162,7 @@ adverb-model-probe`, then `Scripts/build-metallib.sh release`).
 ```sh
 P=.build/release/adverb-model-probe
 $P bench --model <repo|path>                          # prefill and decode speed, warm
+$P look  --model <repo|path> --image sheet.jpg "…"    # the eyes on one picture, as the review asks them
 $P cache --model <repo|path>                          # the second call reads only its own request
 $P plan  --campaign <folder> --model <repo|path> [--think]
 $P draft --campaign <folder> --day 2 --model <repo|path> [--think] [--no-eyes] [--note "…"] [--render]

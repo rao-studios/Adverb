@@ -45,7 +45,10 @@ public actor ModelPool {
             onStatus("Loading \(title) (\(String(format: "%.1f", Double(ModelInstaller.size(of: directory)) / 1_073_741_824)) GB)")
             await Self.registerAliases()
             let container = try await loadModelContainer(from: directory, using: HubTokenizerLoader())
-            let isVision = await container.perform { UncheckedBox($0.model is any VLMModel) }.value
+            let isVLM = await container.perform { UncheckedBox($0.model is any VLMModel) }.value
+            // Inkling-2 reads pictures with the tower its checkpoint carries, built on its first picture.
+            let isInkling = await container.perform { UncheckedBox($0.model is Inkling2Model) }.value
+            let isVision = isVLM || (isInkling && Self.carriesVisionTower(directory, files: files))
             var info = files?.info(id: id) ?? ModelInfo(id: id)
             info.acceptsImages = isVision
             return MLXLanguageModel(container: container, info: info, files: files, isVision: isVision)
@@ -76,7 +79,8 @@ public actor ModelPool {
         if let directory = ModelInstaller.resolve(id), let files = ModelFiles.load(directory) { return files.info(id: id) }
         if let spec = ModelCatalog.spec(id) {
             return ModelInfo(id: id, revision: spec.revision, title: spec.title, contextTokens: spec.contextTokens,
-                             acceptsImages: spec.acceptsImages, thinks: spec.family.hasPrefix("qwen3") || spec.family == "nemotron_h")
+                             acceptsImages: spec.acceptsImages,
+                             thinks: spec.family.hasPrefix("qwen3") || spec.family == "nemotron_h" || spec.family.hasPrefix("inkling2"))
         }
         return ModelInfo(id: id)
     }
@@ -92,6 +96,12 @@ public actor ModelPool {
         // MLX's buffer pool, bounded: it recycles rather than grows past an eighth of memory.
         try MLXStack.configureMemory(cacheLimitMB: min(8_192, memoryMB / 8), memoryLimitMB: memoryMB * 3 / 4)
         configured = true
+    }
+
+    /// An Inkling-2 checkpoint with a vision config and `model.visual` tensors: it reads pictures itself.
+    static func carriesVisionTower(_ directory: URL, files: ModelFiles?) -> Bool {
+        guard files?.hasVision == true, let shards = try? OwnVisionCheckpoint.files(in: directory, prefix: "model.visual.") else { return false }
+        return !shards.isEmpty
     }
 
     /// Model types Frigate's registry does not name, for architectures it builds (Craft's aliases).

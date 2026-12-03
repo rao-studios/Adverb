@@ -5,8 +5,8 @@
 //  WHAT: Finds a catalog model already on this Mac, anywhere in the models folders: every folder
 //        holding a model (config.json, or a voice pack's vocab_index.json) is read for the commit its
 //        files were downloaded at, and a copy is one at the model's pinned commit — or at the commit
-//        of the repository it mirrors byte for byte (`ModelSpec.sameWeightsAs`), so mlx-community's
-//        Gemma 4, fetched by another app, is Adverb's Gemma 4 without a second download.
+//        of the repository it mirrors byte for byte (`ModelSpec.sameWeightsAs`), so that upstream,
+//        fetched by another app, is the mirror without a second download.
 //  PIN:  Identity is the commit, never the folder's name: the Hub client writes it beside each file
 //        it fetches (`.cache/huggingface/download/<file>.metadata`), and a commit names exactly one
 //        set of files. A folder without that metadata (copied by hand) is used only at the path

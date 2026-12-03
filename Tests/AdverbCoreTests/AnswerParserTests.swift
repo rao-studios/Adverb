@@ -99,27 +99,28 @@ import Testing
         #expect(Set(ModelCatalog.all.map(\.id)).count == ModelCatalog.all.count)
         #expect(ModelCatalog.speech.allSatisfy { $0.packID != nil && $0.isInstallable })
         #expect(ModelCatalog.text.allSatisfy(\.isInstallable) && ModelCatalog.vision.allSatisfy(\.isInstallable))
-        #expect(ModelCatalog.text == [ModelCatalog.gemma4, ModelCatalog.nemotronSuper, ModelCatalog.ministral3])
+        #expect(ModelCatalog.text == [ModelCatalog.inkling2Mini], "one model writes everything")
+        #expect(ModelCatalog.vision.isEmpty, "Inkling reads the sheets itself: no eyes are offered")
+        #expect(ModelCatalog.all.map(\.id) == [ModelCatalog.inkling2Mini.id, ModelCatalog.paradee.id, ModelCatalog.kokoro82M.id])
         #expect(ModelCatalog.all.allSatisfy { !$0.family.hasPrefix("qwen") }, "no Qwen model is offered")
     }
 
-    @Test func aMacIsOfferedWhatFitsIt() {
-        #expect(ModelCatalog.recommended(memoryGB: 128).text == ModelCatalog.gemma4)
-        #expect(ModelCatalog.recommended(memoryGB: 32).text == ModelCatalog.gemma4)
-        #expect(ModelCatalog.recommended(memoryGB: 128).vision == nil, "Gemma 4 reads images itself")
-        let small = ModelCatalog.recommended(memoryGB: 24)
-        #expect(small.text == ModelCatalog.ministral3 && small.vision == nil)
-        #expect(ModelCatalog.recommended(memoryGB: 128).speech.map(\.packID) == [ModelCatalog.paradeePackID, ModelCatalog.kokoroPackID])
-        #expect(ModelCatalog.vision(for: ModelCatalog.gemma4) == nil)
-        #expect(ModelCatalog.vision(for: ModelCatalog.nemotronSuper, memoryGB: 128) == ModelCatalog.ministral3)
+    @Test func everyMacIsOfferedInkling() {
         for memory in [16, 24, 32, 64, 128] {
-            let set = ModelCatalog.recommended(memoryGB: memory).all
-            let families = set.map(\.family).filter { $0.hasPrefix("qwen") }
-            #expect(families.isEmpty, "no Qwen model in a default set")
-            let unpublished = set.filter { !$0.isInstallable }
+            let set = ModelCatalog.recommended(memoryGB: memory)
+            #expect(set.text == ModelCatalog.inkling2Mini, "\(memory) GB")
+            #expect(set.vision == nil, "Inkling reads images itself")
+            #expect(set.speech.map(\.packID) == [ModelCatalog.paradeePackID, ModelCatalog.kokoroPackID])
+            let unpublished = set.all.filter { !$0.isInstallable }
             #expect(unpublished.isEmpty)
         }
-        #expect(ModelCatalog.all.filter { $0.id == ModelCatalog.ministral3.id }.count == 1)
+        let inkling = ModelCatalog.inkling2Mini
+        #expect(inkling.id == "rao-studios/Inkling-2-Mini" && inkling.acceptsImages && inkling.family == "inkling2_loop")
+        #expect(inkling.fits(memoryGB: 32) && !inkling.fits(memoryGB: 24))
+        #expect(ModelCatalog.vision(for: inkling) == nil)
+        let blind = ModelSpec(id: "someone/blind-writer", revision: nil, slot: .text, title: "Blind", summary: "", family: "llama",
+                              downloadBytes: 1, minimumMemoryGB: 8, upstream: "")
+        #expect(ModelCatalog.vision(for: blind, memoryGB: 128) == nil, "a writer that cannot see goes without the review")
     }
 
     @Test func theDigestIsTheStablePartOfEveryRequest() throws {

@@ -4,14 +4,16 @@
 //
 //  WHAT: The models Adverb offers, each pinned to a commit of a repository under
 //        huggingface.co/rao-studios: the writer (plans, pages, voice-overs, translations), the
-//        eyes (reads the stills), the voices. And the set this Mac is offered first, by its memory.
+//        eyes (reads the stills), the voices. And the set this Mac is offered.
 //  PIN:  Literals, reviewed in a diff, never fetched (AIIModels' rule). A revision is a 40-hex
 //        commit; nil only while a mirror is still to be published, and then the model cannot be
 //        downloaded. Every repository here is a Rao mirror: the upstream it was made from is named
 //        beside it, never fetched.
-//  PIN:  A writer that reads images is the eyes as well (Gemma 4 and Ministral 3 do): no second model
-//        is loaded. Offered for now: Gemma 4, Nemotron 3 Super, Ministral 3 (the user's choice,
-//        2026-11-08). The Qwen mirrors stay published on rao-studios and are not listed here.
+//  PIN:  ONE MODEL FOR EVERYTHING (the person's choice, 2026-12-03): Inkling 2 Mini writes, and it
+//        reads each contact sheet with the vision tower its own checkpoint carries, so no eyes are
+//        offered and no second model is ever loaded. The voices are Kokoro packs (Inkling does not
+//        speak). Gemma 4, Nemotron 3 Super, Ministral 3 and the Qwen mirrors stay published on
+//        rao-studios and are not listed here; a settings file that names one gives way to Inkling.
 //
 
 import Foundation
@@ -34,7 +36,7 @@ public enum ModelSlot: String, Codable, Sendable, CaseIterable, Hashable {
 }
 
 public struct ModelSpec: Sendable, Equatable, Hashable, Identifiable {
-    /// The repository: "rao-studios/gemma-4-31b-it-mlx-4bit".
+    /// The repository: "rao-studios/Inkling-2-Mini".
     public var id: String
     public var revision: String?
     public var slot: ModelSlot
@@ -48,7 +50,7 @@ public struct ModelSpec: Sendable, Equatable, Hashable, Identifiable {
     public var contextTokens: Int
     public var acceptsImages: Bool
     public var license: String
-    /// What the mirror was made from: "mlx-community/gemma-4-31b-it-4bit@696d436c…".
+    /// What the mirror was made from: "thinkingmachines/Inkling-2-Mini@ed40e7da…".
     public var upstream: String
     /// A voice pack's id (the speech slot): what a campaign's voice names.
     public var packID: String?
@@ -97,30 +99,18 @@ public struct ModelSet: Sendable, Equatable {
 }
 
 public enum ModelCatalog {
-    // MARK: - Writers
+    // MARK: - The writer, and its own eyes
 
-    public static let gemma4 = ModelSpec(
-        id: "rao-studios/gemma-4-31b-it-mlx-4bit", revision: "f8655066591a70b6c39e00517e0751bb38bc4b00", slot: .text, title: "Gemma 4 31B",
-        summary: "The default writer: plans, pages and voice-overs in the most natural prose of the set, and it reads the stills itself. Google's, Apache-2.0.",
-        family: "gemma4", downloadBytes: 18_444_436_193, minimumMemoryGB: 32, contextTokens: 262_144, acceptsImages: true,
-        upstream: "mlx-community/gemma-4-31b-it-4bit@696d436c404745a59f30e4939a658162b0a9e57f",
-        sameWeightsAs: "mlx-community/gemma-4-31b-it-4bit@696d436c404745a59f30e4939a658162b0a9e57f")
-
-    public static let nemotronSuper = ModelSpec(
-        id: "rao-studios/NVIDIA-Nemotron-3-Super-120B-A12B-mlx-4bit", revision: "e3a66d8cfc95fa391eacc718aa5971df160cd4f1",
-        slot: .text, title: "Nemotron 3 Super 120B-A12B",
-        summary: "The largest writer, for Macs with 96 GB or more. Text only: the eyes are a second model.",
-        family: "nemotron_h", downloadBytes: 68_000_941_086, minimumMemoryGB: 96, contextTokens: 262_144,
-        license: "NVIDIA Open Model License", upstream: "Craft's mirror (KnownModels.nemotronSuper)")
-
-    // MARK: - Eyes
-
-    public static let ministral3 = ModelSpec(
-        id: "rao-studios/Ministral-3-8B-Instruct-2512-mlx-8bit", revision: "3d71052d4c126d816a5a73df75222ecee8de3036",
-        slot: .text, title: "Ministral 3 8B",
-        summary: "For Macs with 24–31 GB: writes and reads the stills; expect more redos to reach the bar. Also the eyes for a writer that cannot see. Shared with Sewn and Craft.",
-        family: "mistral3", downloadBytes: 10_414_950_269, minimumMemoryGB: 24, contextTokens: 262_144, acceptsImages: true,
-        license: "Apache-2.0", upstream: "AII's mirror (AIIModels vision)")
+    /// Thinking Machines Lab's Inkling-2-Mini: 26.4B parameters, 3.4B active (8 of 128 experts), its middle 12 of 24
+    /// layers read three times, a 1M-token context. It thinks in frames of its own and hears an effort, not a switch
+    /// (`InklingFrames`); its vision tower (`model.visual`, 0.64 GB of the shard) reads a picture over the loaded text
+    /// model (Frigate's `Inkling2OwnVision`). Craft's mirror, the shard byte for byte as published (NVFP4 and MXFP8
+    /// experts, BF16 elsewhere), without the multi-token-prediction head; Craft uses the same copy.
+    public static let inkling2Mini = ModelSpec(
+        id: "rao-studios/Inkling-2-Mini", revision: "82141c1899c282ec91573f0a8dc5f2a07410d75b", slot: .text, title: "Inkling 2 Mini",
+        summary: "The writer and its own eyes: plans, pages, voice-overs and translations, and it reads each contact sheet with its own vision tower. Thinking Machines Lab's, Apache-2.0. Shared with Craft.",
+        family: "inkling2_loop", downloadBytes: 19_552_348_660, minimumMemoryGB: 32, contextTokens: 1_048_576, acceptsImages: true,
+        upstream: "thinkingmachines/Inkling-2-Mini@ed40e7da625f594fc9c4990f5f66be24873c22d7")
 
     // MARK: - Voices
 
@@ -143,12 +133,13 @@ public enum ModelCatalog {
         upstream: "hexgrad/Kokoro-82M v1.0, Core ML windows (FluidInference), as Mary ships them",
         packID: kokoroPackID)
 
-    /// Writers, the default first.
-    public static let text: [ModelSpec] = [gemma4, nemotronSuper, ministral3]
-    /// Eyes: models that read images, for a writer that cannot (Nemotron).
-    public static let vision: [ModelSpec] = [ministral3]
+    /// The writer: Inkling 2 Mini alone.
+    public static let text: [ModelSpec] = [inkling2Mini]
+    /// Eyes for a writer that cannot read images: none, since Inkling reads them itself. A writer named by path
+    /// that cannot see goes without the review.
+    public static let vision: [ModelSpec] = []
     public static let speech: [ModelSpec] = [paradee, kokoro82M]
-    /// Every model once (Ministral 3 writes and is eyes).
+    /// Every model once.
     public static var all: [ModelSpec] {
         var seen = Set<String>()
         return (text + vision + speech).filter { seen.insert($0.id).inserted }
@@ -164,10 +155,10 @@ public enum ModelCatalog {
         }
     }
 
-    /// What a Mac with `memoryGB` is offered first: Gemma 4 from 32 GB, Ministral 3 below. Both read
-    /// images, so neither needs eyes. A Mac under 24 GB is below what either is rated for.
+    /// What a Mac is offered: Inkling 2 Mini, whatever its memory (a Mac under 32 GB is told it is below what the
+    /// model is rated for), and the voices. Inkling reads images, so there are no eyes.
     public static func recommended(memoryGB: Int = physicalMemoryGB) -> ModelSet {
-        ModelSet(text: memoryGB >= gemma4.minimumMemoryGB ? gemma4 : ministral3, vision: nil, speech: [paradee, kokoro82M])
+        ModelSet(text: inkling2Mini, vision: nil, speech: [paradee, kokoro82M])
     }
 
     /// The eyes for a writer: none when it reads images itself.

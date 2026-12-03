@@ -3,7 +3,8 @@
 //  AdverbModels
 //
 //  WHAT: What a model folder says about the model without loading it: its type, whether it has a
-//        vision tower, its context length, whether its template can think, its sampling defaults.
+//        vision tower, its context length, whether its template can think (and how it is told to),
+//        its sampling defaults.
 //
 
 import AdverbCore
@@ -29,12 +30,21 @@ struct ModelFiles {
 
     var modelType: String { config["model_type"]?.stringValue ?? "unknown" }
     var hasVision: Bool { config["vision_config"] != nil }
+    /// Inkling-2: replies in frames of its own (`InklingFrames`), reads pictures with its own tower.
+    var isInkling: Bool { modelType.hasPrefix("inkling2") }
     var maxPositions: Int {
-        (config["max_position_embeddings"] ?? config["text_config"]?["max_position_embeddings"])?.intValue ?? 32_768
+        (config["max_position_embeddings"] ?? config["text_config"]?["max_position_embeddings"]
+            ?? config["text_config"]?["model_max_length"])?.intValue ?? 32_768
     }
-    /// The template turns thinking on and off (`enable_thinking`), or writes `<think>` itself.
-    var thinks: Bool { chatTemplate.contains("enable_thinking") || chatTemplate.contains("<think>") || chatTemplate.contains("<|think|>") }
+    /// The template turns thinking on and off (`enable_thinking`), writes `<think>` itself, or hears an effort
+    /// (Inkling-2's `reasoning_effort`).
+    var thinks: Bool {
+        chatTemplate.contains("enable_thinking") || chatTemplate.contains("<think>") || chatTemplate.contains("<|think|>")
+            || takesReasoningEffort
+    }
     var takesThinkingSwitch: Bool { chatTemplate.contains("enable_thinking") }
+    /// The template takes how hard to think as a word of its `effort_map` (Inkling-2), not a switch.
+    var takesReasoningEffort: Bool { chatTemplate.contains("reasoning_effort") && chatTemplate.contains("effort_map") }
 
     var temperature: Double? { generation?["temperature"]?.doubleValue }
     var topP: Double? { generation?["top_p"]?.doubleValue }

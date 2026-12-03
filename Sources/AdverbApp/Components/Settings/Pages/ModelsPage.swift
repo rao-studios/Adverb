@@ -2,9 +2,9 @@
 //  ModelsPage.swift
 //  Adverb
 //
-//  WHAT: Settings › Models: the writer (plans, pages, voice-overs, translations) and the eyes (the
-//        contact sheet's review), each a model on this Mac, downloaded from Rao Studios; how the
-//        writer works (thinking first, the review, the sheet gate, days at a time); and the skill.
+//  WHAT: Settings › Models: the writer (plans, pages, voice-overs, translations, and its own eyes for
+//        the contact sheet's review), a model on this Mac downloaded from Rao Studios; how the writer
+//        works (thinking first, the review, the sheet gate, days at a time); and the skill.
 //
 
 import AdverbCore
@@ -22,7 +22,7 @@ struct ModelsPage: View {
         AdverbCard {
             VStack(alignment: .leading, spacing: .layer2) {
                 SectionLabel("The writer")
-                Text("Plans the month, writes each page, its voice-over and its translations. Offered by this Mac's memory (\(models.memoryGB) GB); a larger one writes better and slower.")
+                Text("Plans the month, writes each page, its voice-over and its translations, and looks at each contact sheet. Adverb uses one model for all of it.")
                     .adverbType(.caption).foregroundStyle(Color.adverbInkDim)
                 if writer == nil {
                     FieldRow(label: "In use", value: textID)
@@ -37,10 +37,12 @@ struct ModelsPage: View {
             VStack(alignment: .leading, spacing: .layer2) {
                 SectionLabel("The eyes")
                 if writer?.acceptsImages == true || root.writerReadsImages {
-                    Text("\(writer?.title ?? ModelInfo.shortName(textID)) reads images: it looks at each contact sheet itself. A second model is needed only for a writer that cannot.")
+                    Text("\(writer?.title ?? ModelInfo.shortName(textID)) reads images with its own vision tower: it looks at each contact sheet itself, and no second model is loaded.")
                         .adverbType(.caption).foregroundStyle(Color.adverbInkDim)
                 } else {
-                    Text("This writer cannot read images: the eyes look at each contact sheet and the writer fixes what they find.")
+                    Text(ModelCatalog.vision.isEmpty
+                         ? "This writer cannot read images, so the contact sheets are not reviewed. \(ModelCatalog.recommended().text.title) reads them itself."
+                         : "This writer cannot read images: the eyes look at each contact sheet and the writer fixes what they find.")
                         .adverbType(.caption).foregroundStyle(Color.adverbInkDim)
                     ForEach(ModelCatalog.vision, id: \.id) { spec in
                         ModelRow(spec: spec, state: models, inUse: spec.id == (state.settings.visionModel ?? ModelCatalog.vision.first?.id),

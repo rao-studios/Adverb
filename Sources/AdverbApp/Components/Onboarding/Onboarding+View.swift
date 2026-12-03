@@ -69,13 +69,13 @@ extension Onboarding {
         VStack(alignment: .leading, spacing: .layer3) {
             Text("Adverb plans each month, writes each page and speaks each voice-over on this Mac. Nothing is sent anywhere: download the models once, from Rao Studios on Hugging Face, and Adverb works offline from then on.")
                 .adverbType(.reading).foregroundStyle(Color.adverbInkSoft)
-            FieldRow(label: "This Mac", value: "\(m.memoryGB) GB of memory · offered the set that fits")
+            FieldRow(label: "This Mac", value: "\(m.memoryGB) GB of memory")
             VStack(alignment: .leading, spacing: .layer2) {
                 ForEach(set.all, id: \.id) { spec in
                     ModelRow(spec: spec, state: m, recommended: spec.slot == .text)
                 }
             }
-            Text("The writer is needed to begin; the voices are needed only for narrated campaigns. Adverb looks through the folder below for models any Rao app already downloaded and uses them where they sit; what is missing downloads there.")
+            Text("\(set.text.title) does all the writing and reads each contact sheet with its own vision tower; it is needed to begin. The voices are needed only for narrated campaigns. Adverb looks through the folder below for models any Rao app already downloaded and uses them where they sit; what is missing downloads there.")
                 .adverbType(.caption).foregroundStyle(Color.adverbInkDim)
             ModelsFolderField(saved: config.state.settings.modelsFolder)
             HStack {

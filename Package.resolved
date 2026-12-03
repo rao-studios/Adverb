@@ -1,5 +1,5 @@
 {
-  "originHash" : "f66ef33f3a55a2ab9082e5213c3f3bb2136bf86c7306ff2c963ce4f516a4fe59",
+  "originHash" : "8a2ad6c9cb87f162c7ea440b06d3ba9bbe4cb9e62694f0227e8ec10822e4b044",
   "pins" : [
     {
       "identity" : "frigate",
@@ -7,7 +7,7 @@
       "location" : "https://github.com/rao-studios/Frigate.git",
       "state" : {
         "branch" : "main",
-        "revision" : "ffafdad56899237d3e9d396b3ad3b24f7d91e637"
+        "revision" : "c09e1b3bc40fdc471e8bbcbd94118ae02939306a"
       }
     },
     {

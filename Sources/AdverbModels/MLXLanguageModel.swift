@@ -21,6 +21,12 @@
 //        returns exactly there and restores them; with no copy that fits, the call starts fresh.
 //  PIN:  A request with images (the stills review) is prefilled whole in a cache of its own and
 //        leaves the text cache as it was: image tokens are placed by the processor, not by prefix.
+//        Inkling-2 reads its picture with the tower its own checkpoint carries (Frigate's
+//        Inkling2OwnVision, built on the first picture over the loaded weights): one picture, the
+//        request's words as its question, read greedily with thinking off.
+//  PIN:  INKLING-2 WRITES FRAMES, NOT TAGS (`InklingFrames`): its thinking, its answer and its end
+//        are told by token id; the template hears an effort, not a switch, and with thinking off
+//        the answer's frame is opened for it.
 //  PIN:  One generation at a time in the process (GPULane), and one per model (the lock).
 //  PIN:  A loop is stopped (`Self.isLooping`): the same stretch written over and over is a model
 //        that will not end on its own, and it would otherwise run to `maxTokens` for nothing.
@@ -30,9 +36,11 @@ import AdverbCore
 import Foundation
 import FrigateParallel
 import MLX
+import MLXLLM
 import MLXLMCommon
 import MLXVLM
 import CoreImage
+import ImageIO
 
 public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendable {
     public let info: ModelInfo
@@ -46,6 +54,8 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
     private var cachedTokens: [Int] = []
     /// The cache's sliding-window layers as they stood at the pin (nil when the model has none).
     private var windowCopy: WindowCopy?
+    /// Inkling-2's own vision tower over the loaded weights, built on the first picture.
+    private var ownVision: (any OwnVision)?
 
     static let heartbeat: TimeInterval = 2
     /// Tokens the stable prefix's pin stops short of where two requests part (Craft's askMargin).
@@ -71,11 +81,12 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
     }
 
     /// Forget the cached prompt (a model switch, a test).
-    public func reset() { lock.withLock { cache = nil; cachedTokens = []; windowCopy = nil } }
+    public func reset() { lock.withLock { cache = nil; cachedTokens = []; windowCopy = nil; ownVision = nil } }
 
     // MARK: - Generation
 
     private func generate(_ request: ModelRequest, onEvent: @escaping @Sendable (ModelEvent) -> Void) async throws -> ModelAnswer {
+        if request.hasImages, files?.isInkling == true { return try await lookWithOwnTower(request, onEvent: onEvent) }
         let tokenizer = await container.tokenizer
         let configuration = await container.configuration
         let model = await container.perform { context in UncheckedBox(context.model) }.value
@@ -97,6 +108,10 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
         var reused = 0
         var prefilled = 0
         var openTags: ThinkingSplitter.Tags?
+        // Inkling-2's frames (nil for a model that thinks in tags), and the answer's opening as it was fed.
+        let markers = files?.isInkling == true ? InklingFrames.Markers(tokenizer: tokenizer) : nil
+        var frames: InklingFrames?
+        var fedOpening = ""
         if request.hasImages {
             let input = try await prepareWithImages(request)
             let count = input.text.tokens.size
@@ -105,11 +120,26 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
             prefilled = count
         } else {
             var tokens = try render(request, tokenizer: tokenizer)
-            openTags = Self.thinkingOpenAtEnd(tokens, tokenizer: tokenizer)
-            let startsThinking = openTags != nil
-            // The answer started for the model: it carries on from these characters.
-            if let opening = request.answerPrefix, !opening.isEmpty, !startsThinking {
-                tokens += tokenizer.encode(text: opening, addSpecialTokens: false)
+            if let markers {
+                // Inkling opens its own frames: with thinking off its answer is opened for it.
+                let answerOpen = request.thinking == .off
+                let reading = InklingFrames(markers: markers, answerOpen: answerOpen)
+                if answerOpen {
+                    tokens += reading.answerOpening
+                    if let opening = request.answerPrefix, !opening.isEmpty {
+                        tokens += tokenizer.encode(text: opening, addSpecialTokens: false)
+                        fedOpening = opening
+                    }
+                }
+                frames = reading
+            } else {
+                openTags = Self.thinkingOpenAtEnd(tokens, tokenizer: tokenizer)
+                let startsThinking = openTags != nil
+                // The answer started for the model: it carries on from these characters.
+                if let opening = request.answerPrefix, !opening.isEmpty, !startsThinking {
+                    tokens += tokenizer.encode(text: opening, addSpecialTokens: false)
+                    fedOpening = opening
+                }
             }
             promptTokens = tokens
             // The cache is this call's until the answer is done (GPULane runs one call at a time).
@@ -156,8 +186,9 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
         }
         // The answer (begun with the opening the prompt carried, when it carried one).
         var detokenizer = NaiveStreamingDetokenizer(tokenizer: tokenizer)
+        var thoughtDetokenizer = NaiveStreamingDetokenizer(tokenizer: tokenizer)
         var splitter = ThinkingSplitter(startsThinking: openTags != nil, tags: openTags ?? ThinkingSplitter.qwen)
-        let opening = !request.hasImages && openTags == nil ? (request.answerPrefix ?? "") : ""
+        let opening = fedOpening
         var thinkingText = "", answerText = opening
         if !opening.isEmpty { onEvent(.text(opening)) }
         var generated: [Int] = []
@@ -183,14 +214,41 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
             while let token = iterator.next() {
                 if Task.isCancelled { throw CancellationError() }
                 if stop.contains(token) { hitStop = true; break }
+                let route = frames?.route(token)
+                if route == .stop { hitStop = true; break }
                 generated.append(token)
                 if generated.count % 128 == 0, Self.isLooping(generated) { looped = true; break }
-                let wasThinking = splitter.isThinking
-                detokenizer.append(token: token)
-                if let text = detokenizer.next() { emit(splitter.feed(text)) }
-                if wasThinking || splitter.isThinking { thinkingTokens += 1 }
+                switch route {
+                case .thinking?:
+                    thinkingTokens += 1
+                    thoughtDetokenizer.append(token: token)
+                    if let text = thoughtDetokenizer.next() { emit([.thinking(text)]) }
+                case .text?:
+                    detokenizer.append(token: token)
+                    if let text = detokenizer.next() { emit([.text(text)]) }
+                case .marker?, .stop?:
+                    break
+                case nil:
+                    let wasThinking = splitter.isThinking
+                    detokenizer.append(token: token)
+                    if let text = detokenizer.next() { emit(splitter.feed(text)) }
+                    if wasThinking || splitter.isThinking { thinkingTokens += 1 }
+                }
                 let now = Date()
                 if now.timeIntervalSince(lastBeat) >= Self.heartbeat { onEvent(.usage(usage())); lastBeat = now }
+                if case .on(let budget) = request.thinking, var reading = frames, reading.isThinking, thinkingTokens >= budget,
+                   !closedByBudget, let kv {
+                    // Out of thinking: Inkling's thought is ended and its answer opened, and the answer begins.
+                    closedByBudget = true
+                    let close = reading.closingThought
+                    reading.closeThought()
+                    frames = reading
+                    generated += close
+                    var more = parameters
+                    more.maxTokens = max(1, request.maxTokens - generated.count)
+                    iterator = try TokenIterator(input: LMInput(tokens: MLXArray(close)), model: model, cache: kv.layers, parameters: more)
+                    continue decode
+                }
                 if case .on(let budget) = request.thinking, splitter.isThinking, thinkingTokens >= budget, !closedByBudget, let kv {
                     // Out of thinking: the tag is closed on the cache the thinking left, and the answer begins.
                     closedByBudget = true
@@ -238,6 +296,7 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
 
     /// The template's variables: thinking on or off, when the template takes the switch.
     func context(_ request: ModelRequest) -> [String: any Sendable]? {
+        if files?.takesReasoningEffort == true { return ["reasoning_effort": InklingFrames.effort(request.thinking)] }
         guard files?.takesThinkingSwitch == true else { return nil }
         if case .on = request.thinking { return ["enable_thinking": true] }
         return ["enable_thinking": false]
@@ -281,6 +340,62 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
         let shared = Self.commonPrefix(one, other) - Self.pinMargin
         return shared > 1_024 ? shared : nil
     }
+
+    /// Inkling-2 reading the request's picture with its own tower: the system prompt and every turn's words are the
+    /// question, the picture before them. The forward runs here, inside the GPU lane, where nothing else runs a model.
+    private func lookWithOwnTower(_ request: ModelRequest, onEvent: @escaping @Sendable (ModelEvent) -> Void) async throws -> ModelAnswer {
+        let start = Date()
+        let pictures = request.turns.flatMap(\.parts).compactMap { part -> Data? in
+            if case .jpeg(let data) = part { return data }
+            return nil
+        }
+        guard let jpeg = pictures.first, let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { throw ModelError.unsupported("The picture could not be read.") }
+        let vision = try await ownTower()
+        let tokenizer = await container.tokenizer
+        let question = Self.ownVisionQuestion(request)
+        let tiles = Self.ownVisionTiles(width: image.width, height: image.height)
+        let input = tokenizer.encode(text: question, addSpecialTokens: false).count + tiles
+        onEvent(.status("Reading \(input.formatted()) tokens and the picture (\(tiles.formatted()) tiles) with \(info.title)'s own vision tower"
+                        + (pictures.count > 1 ? "; it reads one picture, the first" : "")))
+        let read = try await vision.reader(image: image, question: question, maxTokens: request.maxTokens)
+        if Task.isCancelled { throw CancellationError() }
+        let text = try read()
+        let output = tokenizer.encode(text: text, addSpecialTokens: false).count
+        let usage = TokenUsage(input: input, output: output, seconds: Date().timeIntervalSince(start))
+        onEvent(.text(text))
+        onEvent(.usage(usage))
+        return ModelAnswer(text: Self.cleaned(text), usage: usage, model: info.id, truncated: output >= request.maxTokens)
+    }
+
+    /// The tower, built once over the loaded weights from the checkpoint's `model.visual` tensors.
+    private func ownTower() async throws -> any OwnVision {
+        if let built = lock.withLock({ ownVision }) { return built }
+        guard let directory = files?.directory else { throw ModelError.unsupported("\(info.title) has no folder to read its vision tower from.") }
+        let built = try await container.perform { context in
+            UncheckedBox(try Inkling2OwnVision.over(context.model, tokenizer: context.tokenizer, directory: directory))
+        }.value
+        guard let built else { throw ModelError.unsupported("\(info.title) carries no vision tower.") }
+        lock.withLock { ownVision = built }
+        return built
+    }
+
+    /// What the tower is asked: the system prompt, then each turn's words (an earlier answer said as one).
+    static func ownVisionQuestion(_ request: ModelRequest) -> String {
+        var sections: [String] = []
+        let system = request.system.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !system.isEmpty { sections.append(system) }
+        for turn in request.turns {
+            let text = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            sections.append(turn.role == .assistant ? "Your earlier answer:\n" + text : text)
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    /// The image tokens Inkling's tower makes of a picture: one per 40-pixel tile, no resize.
+    static func ownVisionTiles(width: Int, height: Int) -> Int { ((width + 39) / 40) * ((height + 39) / 40) }
 
     func prepareWithImages(_ request: ModelRequest) async throws -> LMInput {
         var chat: [Chat.Message] = [.system(request.system)]
@@ -338,7 +453,9 @@ public final class MLXLanguageModel: AdverbCore.LanguageModel, @unchecked Sendab
     /// The answer without the end-of-turn text a template may leave.
     static func cleaned(_ text: String) -> String {
         var out = text
-        for marker in ["<|im_end|>", "<|endoftext|>", "<end_of_turn>", "<turn|>", "</s>"] { out = out.replacingOccurrences(of: marker, with: "") }
+        for marker in ["<|im_end|>", "<|endoftext|>", "<end_of_turn>", "<turn|>", "</s>", "<|end_message|>", "<|content_model_end_sampling|>"] {
+            out = out.replacingOccurrences(of: marker, with: "")
+        }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

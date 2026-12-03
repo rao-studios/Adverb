@@ -85,7 +85,11 @@ import Testing
         #expect(s.workdir == "/Volumes/T9/rao")
         #expect(s.textModel == "rao-studios/Qwen3.8-27B-mlx-4bit")
         #expect(s.textModelID == ModelCatalog.recommended().text.id, "a writer no longer offered gives way to the default")
-        #expect(AdverbSettings(textModel: ModelCatalog.nemotronSuper.id).textModelID == ModelCatalog.nemotronSuper.id)
+        #expect(AdverbSettings(textModel: ModelCatalog.inkling2Mini.id).textModelID == ModelCatalog.inkling2Mini.id)
+        for retired in ["rao-studios/gemma-4-31b-it-mlx-4bit", "rao-studios/NVIDIA-Nemotron-3-Super-120B-A12B-mlx-4bit",
+                        "rao-studios/Ministral-3-8B-Instruct-2512-mlx-8bit"] {
+            #expect(AdverbSettings(textModel: retired).textModelID == ModelCatalog.inkling2Mini.id, "\(retired) gives way to Inkling")
+        }
         #expect(s.thinking && s.sheetGate && s.reviewPass)
         #expect(s.renderer == .native)
         #expect(s.voiceOverDefault == false)

@@ -8,9 +8,10 @@ writes each day's page and draws its contact sheet for you to look at; Adverb th
 approved day in portrait and landscape, with captions and a voice spoken on your Mac, and lays the
 month out on a calendar you post from. Nothing is sent anywhere: no API, no key, no account.
 
-You need a Mac with Apple silicon and macOS 26, and room for the models: about 17 GB for the
-writer and 0.7 GB for the voices, downloaded once from [Rao Studios on Hugging Face](https://huggingface.co/rao-studios).
-32 GB of memory runs the default writer; 24 GB runs a smaller one. Before anything downloads, Adverb
+You need a Mac with Apple silicon, macOS 26 and 32 GB of memory, and room for the models: about
+18 GB for [Inkling 2 Mini](https://huggingface.co/rao-studios/Inkling-2-Mini), the one model that
+writes everything and reads every contact sheet, and 0.7 GB for the voices, downloaded once from
+[Rao Studios on Hugging Face](https://huggingface.co/rao-studios). Before anything downloads, Adverb
 looks through `~/.rao/models` (or the folder you choose in Settings › Models) for models other Rao
 apps already fetched, and uses them where they sit, so nothing is stored twice.
 
@@ -20,23 +21,23 @@ Scripts/make-app.sh && open build/Adverb.app     # or Scripts/dev.sh to build an
 
 ## 1. Set up
 
-The first launch asks for three things: **the models** (the set that fits your Mac's memory, each
-downloaded once at a pinned commit; a model Craft or AII already fetched is used where it is), a
+The first launch asks for three things: **the models** (Inkling 2 Mini and the voices, each
+downloaded once at a pinned commit; a copy Craft already fetched is used where it is), a
 **working directory** (Adverb keeps everything it makes in an `Adverb` folder there; an external
 drive like the T9 works), and a **first project**: a folder you already work in, which Adverb reads
 for context and never changes.
 
 | Model | What it does | Size |
 | --- | --- | --- |
-| [Gemma 4 31B](https://huggingface.co/rao-studios/gemma-4-31b-it-mlx-4bit) (MLX, 4-bit) | The writer: plans the month, writes each page, its voice-over and translations, and looks at each contact sheet | 17 GB |
+| [Inkling 2 Mini](https://huggingface.co/rao-studios/Inkling-2-Mini) (MLX, NVFP4) | The writer: plans the month, writes each page, its voice-over and translations, and looks at each contact sheet with its own vision tower | 18 GB |
 | [Heart, Kokoro distilled](https://huggingface.co/rao-studios/kokoro-paradee-8m-coreml) (Core ML) | The default voice: Kokoro's `af_heart` in 8M parameters, exact word timing | 56 MB |
 | [Kokoro 82M voices](https://huggingface.co/rao-studios/kokoro-82m-coreml-en) (Core ML) | Eight more English voices, American and British | 0.7 GB |
 
-On a Mac with 24–31 GB the writer is [Ministral 3 8B](https://huggingface.co/rao-studios/Ministral-3-8B-Instruct-2512-mlx-8bit).
-Settings › Models also offers [Nemotron 3 Super 120B](https://huggingface.co/rao-studios/NVIDIA-Nemotron-3-Super-120B-A12B-mlx-4bit),
-for Macs with 96 GB or more.
+Inkling 2 Mini is Thinking Machines Lab's model (Apache-2.0): 26 billion parameters, 3.4 billion of
+them at work for each word, so it writes quickly for its size. It carries its own vision tower, so
+the review of each sheet loads no second model.
 
-<p align="center"><img src="Docs/README_Assets/guide-onboarding.png" alt="First launch: the models step, with the writer and the two voice packs for this Mac, each with its size and a Download button." width="620"></p>
+<p align="center"><img src="Docs/README_Assets/guide-onboarding.png" alt="First launch: the models step, with Inkling 2 Mini and the two voice packs, each with its size and a Download button." width="620"></p>
 
 ## 2. Plan a month
 
@@ -102,15 +103,15 @@ videos, and the silent original is kept: **Back to the silent original** restore
 ## 6. Settings
 
 Open Settings with the **Settings** button at the foot of the sidebar, or ⌘,.
-**General** holds the working directory and music folder; **Models** the writer (and the eyes, for a
-writer that cannot read images), each downloaded or removed there, whether the writer thinks before
-it writes, the review of each sheet and the sheet gate; **Voice** the voice packs, whether new
+**General** holds the working directory and music folder; **Models** the writer, Inkling 2 Mini
+(downloaded or removed there), whether it thinks before it writes, the review of each sheet and the
+sheet gate; **Voice** the voice packs, whether new
 campaigns are narrated, the default voice (press play to hear it, spoken on your Mac) and the
 languages to generate; **Rendering** the video quality and renderer. The native renderer needs
 nothing installed; the optional Chrome renderer needs Python with Playwright, and Settings checks
 for it.
 
-![Settings, Models page: the writer in use and the others that fit this Mac, each with its size and state.](Docs/README_Assets/guide-settings.png)
+![Settings, Models page: the writer in use, with its size and state.](Docs/README_Assets/guide-settings.png)
 
 ## Time sheet
 

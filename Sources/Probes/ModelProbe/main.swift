@@ -7,6 +7,7 @@
 //        compared against the reference sheets, and how the stack is checked without the app.
 //
 //    adverb-model-probe ask    --model <repo|path> [--think] [--max N] "<prompt>"
+//    adverb-model-probe look   --model <repo|path> --image <jpeg> [--max N] "<question>"   (the eyes, as the review asks them)
 //    adverb-model-probe bench  --model <repo|path>               (prefill and decode speed, warm)
 //    adverb-model-probe cache  --model <repo|path>               (prefix reuse: two calls sharing a long prefix)
 //    adverb-model-probe plan   --campaign <campaign folder> --model <repo|path> [--think]
@@ -111,7 +112,7 @@ func timed(_ body: () async throws -> Void) async {
 }
 
 guard let command = args.first else {
-    fail("usage: adverb-model-probe ask|cache|plan|draft|render|speak|download …")
+    fail("usage: adverb-model-probe ask|look|cache|plan|draft|render|speak|download …")
 }
 
 let app = NSApplication.shared
@@ -165,6 +166,19 @@ Task { @MainActor in
                 print(answer.text)
             }
             print("\n\(c.text.info.title): \(answer.usage.line) · \(String(format: "%.1f", answer.usage.tokensPerSecond)) tok/s\(answer.truncated ? " · truncated" : "")")
+
+        case "look":
+            let c = try compute(location: nil, model: value("--model"))
+            guard let eyes = c.vision else { fail("\(c.text.info.title) cannot read images, and no --eyes were named") }
+            guard let path = value("--image"), let jpeg = try? Data(contentsOf: URL(fileURLWithPath: path)) else { fail("--image <jpeg>") }
+            guard let question = freeText else { fail("a question") }
+            let request = ModelRequest(system: "You are a careful, concise assistant.", turns: [.user([.jpeg(jpeg), .text(question)])],
+                                       maxTokens: Int(value("--max") ?? "") ?? 512, temperature: 0.3, label: "look")
+            let answer = try await eyes.complete(request) { event in
+                if case .status(let s) = event { print("  \(s)") }
+            }
+            print(answer.text)
+            print("\n\(eyes.info.title): \(answer.usage.line) · \(String(format: "%.1f", answer.usage.tokensPerSecond)) tok/s\(answer.truncated ? " · truncated" : "")")
 
         case "cache":
             let c = try compute(location: nil, model: value("--model"))
